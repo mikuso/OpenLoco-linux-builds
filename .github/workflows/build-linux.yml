@@ -1,0 +1,82 @@
+name: Build OpenLoco Linux
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 */6 * * *'
+
+jobs:
+
+  check-version:
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.compare.outputs.should_build }}
+      upstream_tag: ${{ steps.upstream.outputs.tag }}
+    steps:
+      - name: Get Latest Upstream Tag
+        id: upstream
+        run: |
+          UPSTREAM_TAG=$(curl -s https://api.github.com/repos/OpenLoco/OpenLoco/releases/latest | jq -r .tag_name)
+          echo "tag=$UPSTREAM_TAG" >> $GITHUB_OUTPUT
+
+      - name: Check Existing Local Release
+        id: compare
+        run: |
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" https://api.github.com/repos/${{ github.repository }}/releases/tags/${{ steps.upstream.outputs.tag }})
+          if [ "$STATUS" = "200" ]; then
+            echo "Release exists. Skipping."
+            echo "should_build=false" >> $GITHUB_OUTPUT
+          else
+            echo "New release found!"
+            echo "should_build=true" >> $GITHUB_OUTPUT
+          fi
+
+  build:
+    needs: check-version
+    if: needs.check-version.outputs.should_build == 'true'
+    name: Ubuntu 26.04 g++ x64 vcpkg static linkage
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+
+    - name: Checkout OpenLoco Upstream
+      uses: actions/checkout@v4
+      with:
+        repository: 'OpenLoco/OpenLoco'
+        ref: 'master'
+        submodules: recursive
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y cmake ninja-build libx11-dev libxrandr-dev libxinerama-dev \
+          libxcursor-dev libxi-dev libxext-dev libwayland-dev libxkbcommon-dev libegl1-mesa-dev \
+          libgl1-mesa-dev libgles2-mesa-dev libasound2-dev libpulse-dev libdbus-1-dev libtbb-dev \
+          autoconf autoconf-archive automake libtool libxtst-dev
+
+    - name: Cache vcpkg packages
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/vcpkg/archives
+        key: vcpkg-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+        restore-keys: vcpkg-
+
+    - name: Build OpenLoco
+      env:
+        VCPKG_DEFAULT_BINARY_CACHE: /home/runner/.cache/vcpkg/archives
+      run: |
+        mkdir -p /home/runner/.cache/vcpkg/archives
+        cmake --preset linux-vcpkg-static
+        cmake --build --preset linux-vcpkg-static
+
+    - name: Package release tarball
+      run: (cd build/linux-vcpkg-static/Release && tar -czf ../../../OpenLoco-linux-x64.tar.gz *)
+
+    - name: Create GitHub Release
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: ${{ needs.check-version.outputs.upstream_tag }}
+        name: OpenLoco ${{ needs.check-version.outputs.upstream_tag }}
+        files: OpenLoco-linux-x64.tar.gz
