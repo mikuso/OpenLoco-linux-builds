@@ -34,8 +34,8 @@ jobs:
   build:
     needs: check-version
     if: needs.check-version.outputs.should_build == 'true'
-    name: Ubuntu 26.04 g++ x64 vcpkg static linkage
-    runs-on: ubuntu-latest
+    name: Ubuntu 24.04 g++ x64 vcpkg static linkage
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
 
@@ -60,8 +60,8 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ~/.cache/vcpkg/archives
-        key: vcpkg-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
-        restore-keys: vcpkg-
+        key: vcpkg-ubuntu24.04-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+        restore-keys: vcpkg-ubuntu24.04-
 
     - name: Build OpenLoco
       env:
